@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback, useImperativeHandle, useMemo } from 'react'
+import React, { useRef, useState, useCallback, useId, useImperativeHandle, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from 'cmdk'
 import { Input } from './primitives/input'
@@ -7,10 +7,11 @@ import { cn } from './cn'
 import { usePaginatedSearch, type FetchPaginatedPage } from './usePaginatedSearch'
 import type { MultiSelectValue, OptionType, SingleSelectValue } from './types'
 import { defaultGetOptionLabel, defaultGetOptionValue } from './optionDefaults'
+import { defaultUiAutocompleteLabels, type UiAutocompleteLabels } from './labels'
 
 const DefaultLoadingIcon = (
   <svg
-    className="h-4 w-4 animate-spin text-gray-500"
+    className="h-4 w-4 animate-spin text-muted-foreground"
     viewBox="0 0 24 24"
     fill="none"
   >
@@ -43,7 +44,7 @@ const DefaultClearIcon = (
 
 const DefaultCheckIcon = (
   <svg
-    className="h-4 w-4 text-blue-600"
+    className="h-4 w-4 text-primary"
     viewBox="0 0 24 24"
     fill="none"
   >
@@ -58,7 +59,7 @@ const DefaultCheckIcon = (
 )
 
 const DefaultChevronDown = (
-  <svg className="h-4 w-4 text-gray-500" viewBox="0 0 24 24" fill="none">
+  <svg className="h-4 w-4 text-muted-foreground" viewBox="0 0 24 24" fill="none">
     <path
       d="M6 9l6 6 6-6"
       stroke="currentColor"
@@ -70,7 +71,7 @@ const DefaultChevronDown = (
 )
 
 const DefaultArrowRight = (
-  <svg className="h-4 w-4 text-gray-500" viewBox="0 0 24 24">
+  <svg className="h-4 w-4 text-muted-foreground rtl:-scale-x-100" viewBox="0 0 24 24">
     <path
       d="M9 6l6 6-6 6"
       stroke="currentColor"
@@ -84,16 +85,18 @@ const DefaultArrowRight = (
 function DefaultLoadingState({
   icon,
   spinnerStyle,
+  label,
 }: {
   icon: ReactNode
   spinnerStyle: React.CSSProperties
+  label: string
 }) {
   return (
     <div className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
       <span className="inline-flex items-center justify-center" style={spinnerStyle}>
         {icon}
       </span>
-      <span>Loading…</span>
+      <span>{label}</span>
     </div>
   )
 }
@@ -109,21 +112,23 @@ function DefaultEmptyState({ message }: { message: string }) {
 function DefaultQueryError({
   error,
   onRetry,
+  labels,
 }: {
   error: unknown
   onRetry: () => void
+  labels: UiAutocompleteLabels
 }) {
-  const message = error instanceof Error ? error.message : 'Something went wrong'
+  const message = error instanceof Error ? error.message : labels.genericError
   return (
     <div className="flex flex-col gap-2 p-4 text-sm">
-      <p className="font-medium text-destructive">Failed to load options</p>
+      <p className="font-medium text-destructive">{labels.loadFailed}</p>
       <p className="text-muted-foreground">{message}</p>
       <button
         type="button"
         className="self-start rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent"
         onClick={() => onRetry()}
       >
-        Retry
+        {labels.retry}
       </button>
     </div>
   )
@@ -164,6 +169,8 @@ interface UiAutocompleteBaseProps {
   commandListClassName?: string
   /** Extra classes for the clear button */
   clearButtonClassName?: string
+  /** Override any built-in text (loading, load more, retry, aria labels…) */
+  labels?: Partial<UiAutocompleteLabels>
   /** Optional icon slots for UI customization */
   icons?: {
     loading?: ReactNode
@@ -216,10 +223,16 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       commandListClassName,
       clearButtonClassName,
       icons,
+      labels: labelOverrides,
       multiple = false,
     },
     ref,
   ) => {
+    const labels = useMemo<UiAutocompleteLabels>(
+      () => ({ ...defaultUiAutocompleteLabels, ...labelOverrides }),
+      [labelOverrides],
+    )
+    const listId = useId()
     const [open, setOpen] = useState(false)
     const [isTyping, setIsTyping] = useState(false)
     const labelOf = useMemo(
@@ -316,7 +329,11 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
     } as const
 
     const defaultLoading = (
-      <DefaultLoadingState icon={icons?.loading ?? DefaultLoadingIcon} spinnerStyle={spinnerStyle} />
+      <DefaultLoadingState
+        icon={icons?.loading ?? DefaultLoadingIcon}
+        spinnerStyle={spinnerStyle}
+        label={labels.loading}
+      />
     )
 
     const defaultEmpty = <DefaultEmptyState message={emptyMessage} />
@@ -359,13 +376,13 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                   role="combobox"
                   aria-autocomplete="list"
                   aria-expanded={open}
-                  aria-controls="autocomplete-list"
+                  aria-controls={listId}
                 />
                 {showClear && (
                   <button
                     type="button"
                     tabIndex={-1}
-                    aria-label="Clear selection"
+                    aria-label={labels.clearSelection}
                     className={cn(
                       'absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground',
                       clearButtonClassName,
@@ -400,7 +417,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                     <button
                       type="button"
                       tabIndex={-1}
-                      aria-label={open ? 'Collapse options' : 'Expand options'}
+                      aria-label={open ? labels.collapseOptions : labels.expandOptions}
                       className="absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                       style={iconOffsetStyle}
                       onPointerDown={(e) => {
@@ -451,7 +468,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                             )
                             ;(onChange as (value: MultiSelectValue) => void)(next)
                           }}
-                          aria-label={`Remove ${labelOf(item)}`}
+                          aria-label={labels.removeItem(labelOf(item))}
                         >
                           ×
                         </button>
@@ -469,19 +486,19 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                 popoverContentClassName,
               )}
               align="start"
-              id="autocomplete-list"
+              id={listId}
               style={{ width: 'var(--radix-popover-trigger-width)' }}
             >
               <Command shouldFilter={false} className="w-full">
                 <CommandList
                     onScroll={handleScroll}
-                    className={cn('p-0 pr-1 pb-1 max-h-64 overflow-y-auto', commandListClassName)}
+                    className={cn('p-0 pe-1 pb-1 max-h-64 overflow-y-auto', commandListClassName)}
                   >
                     {isError ? (
                       renderError ? (
                         renderError(error)
                       ) : (
-                        <DefaultQueryError error={error} onRetry={() => refetch()} />
+                        <DefaultQueryError error={error} onRetry={() => refetch()} labels={labels} />
                       )
                     ) : isLoading && options.length === 0 ? (
                       renderLoading ? (
@@ -523,11 +540,14 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                                   setOpen(false)
                                 }
                               }}
-                              className="relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                              className="relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-sm py-1.5 pe-8 ps-2 text-sm outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
                             >
                               {renderOption ? renderOption(option, selected) : labelOf(option)}
                               {selected && (
-                                <span className="absolute right-2 flex size-5 items-center justify-center rounded-full bg-blue-100">
+                                <span
+                                  className="absolute flex size-5 items-center justify-center rounded-full bg-primary/10"
+                                  style={{ insetInlineEnd: '0.5rem' }}
+                                >
                                   {icons?.check ?? DefaultCheckIcon}
                                 </span>
                               )}
@@ -544,7 +564,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                               onSelect={() => fetchNextPage()}
                               className="flex cursor-pointer items-center justify-center gap-2 rounded-sm py-1.5 text-sm text-primary transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground"
                             >
-                              Load More
+                              {labels.loadMore}
                               <span aria-hidden="true">{DefaultArrowRight}</span>
                             </CommandItem>
                           ))}

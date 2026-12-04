@@ -15,6 +15,9 @@ Use the optional UI component (`UiAutocomplete`) or stay fully headless with hoo
 - Custom rendering: `renderOption`, `renderEmpty`, `renderLoading`, `renderError`
 - Optional icon slots: `loading`, `clear`, `check`, `chevron`
 - Style overrides: `className`, `popoverContentClassName`, `commandListClassName`, `clearButtonClassName`
+- Translatable built-in text with `labels` (loading, load more, retry, aria labels)
+- RTL-ready: logical spacing and mirrored icons, works under `dir="rtl"`
+- Theme colours (`primary`, `muted-foreground`, `accent`) so dark mode follows your app
 - TypeScript-first API and exported types
 
 ## Installation
@@ -141,6 +144,7 @@ Optional props:
 - Render customization: `renderOption`, `renderEmpty`, `renderLoading`, `renderError`
 - Label/value mapping: `getOptionLabel`, `getOptionValue`
 - Styling: `className`, `popoverContentClassName`, `commandListClassName`, `clearButtonClassName`
+- Text: `labels` (partial `UiAutocompleteLabels`, English defaults in `defaultUiAutocompleteLabels`)
 - Icon slots: `icons?: { loading?: ReactNode; clear?: ReactNode; check?: ReactNode; chevron?: ReactNode }`
 
 ### `usePaginatedSearch`
@@ -165,6 +169,43 @@ Returns:
 - `PaginatedApiResponse<T>`
 - `FetchPaginatedPageArgs`
 - `FetchPaginatedPage<T>`
+
+## Translations and RTL
+
+Every built-in string can be replaced. Pass only the keys you need:
+
+```tsx
+<UiAutocomplete
+  queryKey={['groups']}
+  fetchPage={fetchPage}
+  value={value}
+  onChange={setValue}
+  placeholder="ابحث عن مجموعة"
+  emptyMessage="لا توجد نتائج"
+  labels={{
+    loading: 'جارٍ التحميل…',
+    loadMore: 'تحميل المزيد',
+    retry: 'إعادة المحاولة',
+    loadFailed: 'تعذر تحميل الخيارات',
+    genericError: 'حدث خطأ ما',
+    clearSelection: 'مسح الاختيار',
+    expandOptions: 'عرض الخيارات',
+    collapseOptions: 'إخفاء الخيارات',
+    removeItem: (label) => `إزالة ${label}`,
+  }}
+/>
+```
+
+Spacing uses logical properties (`ps-*`, `pe-*`, `inset-inline-end`), so the component mirrors itself inside `dir="rtl"`.
+
+### Tailwind CSS v4
+
+The UI component ships Tailwind class names. Let Tailwind scan the package so those classes are generated:
+
+```css
+@import "tailwindcss";
+@source "../node_modules/react-remote-combo/dist";
+```
 
 ## Custom UI (Headless)
 

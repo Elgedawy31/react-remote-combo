@@ -1,4 +1,5 @@
 export { UiAutocomplete, type UiAutocompleteProps } from './UiAutocomplete'
+export { defaultUiAutocompleteLabels, type UiAutocompleteLabels } from './labels'
 export { defaultGetOptionLabel, defaultGetOptionValue } from './optionDefaults'
 export {
   usePaginatedSearch,
