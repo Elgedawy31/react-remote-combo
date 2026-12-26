@@ -1,0 +1,34 @@
+# Changelog
+
+This project follows [Semantic Versioning](https://semver.org/).
+
+## 1.3.0
+
+### Added
+
+- Keyboard support in `UiAutocomplete`: arrow keys move through the options, `Enter` selects, `Escape` closes.
+- The highlighted option is announced to screen readers through `aria-activedescendant`.
+- `Enter` retries after a failed request.
+- The clear button can be reached with `Tab`.
+
+### Fixed
+
+- Tabbing into the field no longer moves focus into the popover, so you can type right away.
+- Focus stays in the input after choosing an option with the mouse.
+- Typing reopens a closed list.
+- Closing the list with the chevron resets the search text, like every other way of closing it.
+- `idKey` and `nameKey` are respected when items also have their own `id` or `name`.
+- `ref` now reaches the input on React 18.
+- Removed invalid button attributes from the wrapper element.
+
+### Changed
+
+- The README now lists the required peer dependencies correctly.
+- The README documents the theme colours the component needs.
+- Added the MIT license file.
+
+## 1.2.0
+
+- `labels` prop to translate every built-in string.
+- RTL-safe layout.
+- Theme tokens instead of fixed colours, so dark mode follows your app.
