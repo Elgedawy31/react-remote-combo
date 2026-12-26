@@ -1,13 +1,17 @@
-import React, { useRef, useState, useCallback, useId, useImperativeHandle, useMemo } from 'react'
+import React, { useRef, useState, useCallback, useEffect, useImperativeHandle, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from 'cmdk'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from 'cmdk'
 import { Input } from './primitives/input'
-import { Popover, PopoverContent, PopoverTrigger } from './primitives/popover'
+import { Popover, PopoverAnchor, PopoverContent } from './primitives/popover'
 import { cn } from './cn'
 import { usePaginatedSearch, type FetchPaginatedPage } from './usePaginatedSearch'
 import type { MultiSelectValue, OptionType, SingleSelectValue } from './types'
 import { defaultGetOptionLabel, defaultGetOptionValue } from './optionDefaults'
 import { defaultUiAutocompleteLabels, type UiAutocompleteLabels } from './labels'
+
+const LOAD_MORE_VALUE = '__react-remote-combo-load-more__'
+const CMDK_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter'])
+const FOCUSABLE_SELECTOR = 'a, button, input, select, textarea, [contenteditable="true"]'
 
 const DefaultLoadingIcon = (
   <svg
@@ -232,9 +236,12 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       () => ({ ...defaultUiAutocompleteLabels, ...labelOverrides }),
       [labelOverrides],
     )
-    const listId = useId()
     const [open, setOpen] = useState(false)
     const [isTyping, setIsTyping] = useState(false)
+    const [highlighted, setHighlighted] = useState('')
+    // How many options were loaded when "Load more" was highlighted
+    const [loadMoreIndex, setLoadMoreIndex] = useState(0)
+    const [activeItem, setActiveItem] = useState<HTMLElement | null>(null)
     const labelOf = useMemo(
       () => getOptionLabel ?? defaultGetOptionLabel,
       [getOptionLabel],
@@ -242,6 +249,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
     const valueOf = useMemo(() => getOptionValue ?? defaultGetOptionValue, [getOptionValue])
 
     const inputRef = useRef<HTMLInputElement>(null)
+    const anchorRef = useRef<HTMLDivElement>(null)
 
     const {
       options,
@@ -303,12 +311,59 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       (newOpen: boolean) => {
         if (!newOpen) {
           setIsTyping(false)
+          setHighlighted('')
           handleSearchChange('')
         }
         setOpen(newOpen)
       },
       [handleSearchChange],
     )
+
+    // The highlight always points at a rendered row. When "Load more" brings a page in,
+    // it moves to the first new option; when results replace the old ones, to the first.
+    const optionValues = options.map((option) => String(valueOf(option)))
+    const highlightedValue =
+      highlighted === LOAD_MORE_VALUE
+        ? (optionValues[loadMoreIndex] ?? (hasNextPage ? LOAD_MORE_VALUE : (optionValues.at(-1) ?? '')))
+        : optionValues.includes(highlighted)
+          ? highlighted
+          : (optionValues[0] ?? '')
+
+    // cmdk only scrolls to rows the user moves to, not to the one we picked for them
+    const movedPastLoadMore = highlighted === LOAD_MORE_VALUE && highlightedValue !== LOAD_MORE_VALUE
+    useEffect(() => {
+      if (movedPastLoadMore) activeItem?.scrollIntoView({ block: 'nearest' })
+    }, [movedPastLoadMore, activeItem])
+
+    const handleHighlightChange = (next: string) => {
+      setHighlighted(next)
+      setLoadMoreIndex(options.length)
+    }
+
+    // cmdk handles every keydown that reaches <Command>. Keep the ones it must not take:
+    // caret movement, form submit while closed, and keys pressed on inner buttons.
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.nativeEvent.isComposing) return
+
+      if (e.target !== inputRef.current) {
+        if (CMDK_KEYS.has(e.key)) e.stopPropagation()
+        return
+      }
+
+      if (e.key === 'Home' || e.key === 'End') {
+        e.stopPropagation()
+      } else if (!open) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          setOpen(true)
+        } else if (e.key === 'Enter') {
+          e.stopPropagation()
+        }
+      } else if (e.key === 'Enter' && isError) {
+        e.preventDefault()
+        refetch()
+      }
+    }
 
     const showClear = clearable && selectedItems.length > 0 && !disabled
     const triggerPaddingStyle = {
@@ -339,87 +394,67 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
     const defaultEmpty = <DefaultEmptyState message={emptyMessage} />
 
     return (
-      <div className="">
-        <style>{`@keyframes uiAutocompleteSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-        <Popover open={disabled ? false : open} onOpenChange={disabled ? undefined : handleOpenChange}>
-          <PopoverTrigger asChild disabled={disabled}>
-            <div className="w-full">
-              <div className="relative">
-                <Input
-                  ref={inputRef}
-                  value={displayValue}
-                  placeholder={placeholder}
-                  className={cn('w-full', className, disabled && 'cursor-not-allowed opacity-50')}
-                  style={multiple ? undefined : triggerPaddingStyle}
-                  disabled={disabled}
-                  onPointerDown={(e) => {
-                    e.stopPropagation()
-                    if (!disabled) {
-                      setOpen(true)
-                    }
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (!disabled) {
-                      setOpen(true)
-                    }
-                  }}
-                  onChange={(e) => {
-                    setIsTyping(true)
-                    handleSearchChange(e.target.value)
-                  }}
-                  onFocus={() => {
-                    if (triggerOnFocus) {
-                      setOpen(true)
-                    }
-                  }}
-                  role="combobox"
-                  aria-autocomplete="list"
-                  aria-expanded={open}
-                  aria-controls={listId}
-                />
-                {showClear && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={labels.clearSelection}
-                    className={cn(
-                      'absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground',
-                      clearButtonClassName,
-                    )}
-                    style={clearOffsetStyle}
-                    onPointerDown={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                    }}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      if (multiple) {
-                        ;(onChange as (value: MultiSelectValue) => void)([])
-                      } else {
-                        ;(onChange as (value: SingleSelectValue) => void)(null)
-                      }
-                    }}
-                  >
-                    {icons?.clear ?? DefaultClearIcon}
-                  </button>
-                )}
-                {!disabled &&
-                  (isLoading ? (
-                    <span
-                      className="absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground"
-                      style={{ ...iconOffsetStyle, ...spinnerStyle }}
-                    >
-                      {icons?.loading ?? DefaultLoadingIcon}
-                    </span>
-                  ) : (
+      <Command
+        shouldFilter={false}
+        vimBindings={false}
+        value={highlightedValue}
+        onValueChange={handleHighlightChange}
+        className="w-full"
+      >
+        <div onKeyDown={handleKeyDown}>
+          <style>{`@keyframes uiAutocompleteSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+          <Popover open={disabled ? false : open} onOpenChange={disabled ? undefined : handleOpenChange}>
+            <PopoverAnchor asChild>
+              <div ref={anchorRef} className="w-full">
+                <div className="relative">
+                  <CommandInput asChild value={displayValue}>
+                    <Input
+                      ref={inputRef}
+                      value={displayValue}
+                      placeholder={placeholder}
+                      className={cn('w-full', className, disabled && 'cursor-not-allowed opacity-50')}
+                      style={multiple ? undefined : triggerPaddingStyle}
+                      disabled={disabled}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        if (!disabled) {
+                          setOpen(true)
+                        }
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (!disabled) {
+                          setOpen(true)
+                        }
+                      }}
+                      onChange={(e) => {
+                        setIsTyping(true)
+                        setOpen(true)
+                        setHighlighted('')
+                        handleSearchChange(e.target.value)
+                      }}
+                      onFocus={() => {
+                        if (triggerOnFocus) {
+                          setOpen(true)
+                        }
+                      }}
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={open}
+                      // Let the app's own <label> (or the placeholder) name the field
+                      aria-labelledby={undefined}
+                      aria-activedescendant={activeItem?.id}
+                    />
+                  </CommandInput>
+                  {showClear && (
                     <button
                       type="button"
-                      tabIndex={-1}
-                      aria-label={open ? labels.collapseOptions : labels.expandOptions}
-                      className="absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                      style={iconOffsetStyle}
+                      aria-label={labels.clearSelection}
+                      className={cn(
+                        'absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground',
+                        clearButtonClassName,
+                      )}
+                      style={clearOffsetStyle}
                       onPointerDown={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
@@ -427,155 +462,217 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                       onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
-                        setOpen((v) => !v)
+                        if (multiple) {
+                          ;(onChange as (value: MultiSelectValue) => void)([])
+                        } else {
+                          ;(onChange as (value: SingleSelectValue) => void)(null)
+                        }
+                        // The button unmounts, so don't drop keyboard focus on <body>
+                        if (e.currentTarget === document.activeElement) {
+                          inputRef.current?.focus()
+                        }
                       }}
                     >
-                      <span
-                        className={cn(
-                          'inline-flex h-4 w-4 items-center justify-center transition-transform duration-200 ease-in-out',
-                          open && 'rotate-180',
-                        )}
-                      >
-                        {icons?.chevron ?? DefaultChevronDown}
-                      </span>
+                      {icons?.clear ?? DefaultClearIcon}
                     </button>
-                  ))}
-              </div>
-              {multiple && selectedItems.length > 0 && (
-                <div
-                  className="mt-2 flex max-h-20 flex-wrap gap-1 overflow-y-auto rounded-md border border-input bg-background p-2"
-                >
-                  {selectedItems.map((item) => {
-                    const itemValue = String(valueOf(item))
-                    return (
+                  )}
+                  {!disabled &&
+                    (isLoading ? (
                       <span
-                        key={itemValue}
-                        className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs"
+                        className="absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground"
+                        style={{ ...iconOffsetStyle, ...spinnerStyle }}
                       >
-                        <span>{labelOf(item)}</span>
-                        <button
-                          type="button"
-                          className="inline-flex items-center justify-center text-muted-foreground hover:text-foreground"
-                          onPointerDown={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                          }}
-                          onClick={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            const next = selectedItems.filter(
-                              (selected) => String(valueOf(selected)) !== itemValue,
-                            )
-                            ;(onChange as (value: MultiSelectValue) => void)(next)
-                          }}
-                          aria-label={labels.removeItem(labelOf(item))}
-                        >
-                          ×
-                        </button>
+                        {icons?.loading ?? DefaultLoadingIcon}
                       </span>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </PopoverTrigger>
-          {!disabled && (
-            <PopoverContent
-              className={cn(
-                'w-full p-0 border border-input max-h-80',
-                popoverContentClassName,
-              )}
-              align="start"
-              id={listId}
-              style={{ width: 'var(--radix-popover-trigger-width)' }}
-            >
-              <Command shouldFilter={false} className="w-full">
-                <CommandList
-                    onScroll={handleScroll}
-                    className={cn('p-0 pe-1 pb-1 max-h-64 overflow-y-auto', commandListClassName)}
-                  >
-                    {isError ? (
-                      renderError ? (
-                        renderError(error)
-                      ) : (
-                        <DefaultQueryError error={error} onRetry={() => refetch()} labels={labels} />
-                      )
-                    ) : isLoading && options.length === 0 ? (
-                      renderLoading ? (
-                        renderLoading()
-                      ) : (
-                        defaultLoading
-                      )
-                    ) : options.length === 0 ? (
-                      renderEmpty ? (
-                        renderEmpty()
-                      ) : (
-                        defaultEmpty
-                      )
                     ) : (
-                      <CommandGroup>
-                        {options.map((option) => {
-                          const selected = isOptionSelected(option)
-                          const v = String(valueOf(option))
-                          return (
-                            <CommandItem
-                              key={v}
-                              value={v}
-                              onSelect={() => {
-                                if (multiple) {
-                                  const exists = selectedItems.some(
-                                    (item) => String(valueOf(item)) === v,
-                                  )
-                                  const next = exists
-                                    ? selectedItems.filter(
-                                        (item) => String(valueOf(item)) !== v,
-                                      )
-                                    : [...selectedItems, option]
-                                  ;(onChange as (value: MultiSelectValue) => void)(next)
-                                  setIsTyping(true)
-                                } else {
-                                  ;(onChange as (value: SingleSelectValue) => void)(option)
-                                  setIsTyping(false)
-                                  handleSearchChange('')
-                                  setOpen(false)
-                                }
-                              }}
-                              className="relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-sm py-1.5 pe-8 ps-2 text-sm outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-                            >
-                              {renderOption ? renderOption(option, selected) : labelOf(option)}
-                              {selected && (
-                                <span
-                                  className="absolute flex size-5 items-center justify-center rounded-full bg-primary/10"
-                                  style={{ insetInlineEnd: '0.5rem' }}
-                                >
-                                  {icons?.check ?? DefaultCheckIcon}
-                                </span>
-                              )}
-                            </CommandItem>
-                          )
-                        })}
-                        {hasNextPage &&
-                          (isFetchingNextPage ? (
-                            <CommandItem className="flex items-center justify-center p-2">
-                              <span style={spinnerStyle}>{icons?.loading ?? DefaultLoadingIcon}</span>
-                            </CommandItem>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label={open ? labels.collapseOptions : labels.expandOptions}
+                        className="absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                        style={iconOffsetStyle}
+                        onPointerDown={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                        }}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleOpenChange(!open)
+                          if (!open) inputRef.current?.focus()
+                        }}
+                      >
+                        <span
+                          className={cn(
+                            'inline-flex h-4 w-4 items-center justify-center transition-transform duration-200 ease-in-out',
+                            open && 'rotate-180',
+                          )}
+                        >
+                          {icons?.chevron ?? DefaultChevronDown}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+                {multiple && selectedItems.length > 0 && (
+                  <div
+                    className="mt-2 flex max-h-20 flex-wrap gap-1 overflow-y-auto rounded-md border border-input bg-background p-2"
+                  >
+                    {selectedItems.map((item) => {
+                      const itemValue = String(valueOf(item))
+                      return (
+                        <span
+                          key={itemValue}
+                          className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs"
+                        >
+                          <span>{labelOf(item)}</span>
+                          <button
+                            type="button"
+                            className="inline-flex items-center justify-center text-muted-foreground hover:text-foreground"
+                            onPointerDown={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                            }}
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              const next = selectedItems.filter(
+                                (selected) => String(valueOf(selected)) !== itemValue,
+                              )
+                              ;(onChange as (value: MultiSelectValue) => void)(next)
+                            }}
+                            aria-label={labels.removeItem(labelOf(item))}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </PopoverAnchor>
+            {!disabled && (
+              <PopoverContent
+                className={cn(
+                  'w-full p-0 border border-input max-h-80',
+                  popoverContentClassName,
+                )}
+                align="start"
+                role="presentation"
+                // Focus stays in the input: it drives the list through aria-activedescendant
+                onOpenAutoFocus={(e) => e.preventDefault()}
+                onInteractOutside={(e) => {
+                  if (anchorRef.current?.contains(e.target as Node)) e.preventDefault()
+                }}
+                onMouseDown={(e) => {
+                  if (!(e.target as Element).closest(FOCUSABLE_SELECTOR)) e.preventDefault()
+                }}
+                style={{ width: 'var(--radix-popover-trigger-width)' }}
+              >
+                <CommandList
+                  label={placeholder}
+                  onScroll={handleScroll}
+                  className={cn('p-0 pe-1 pb-1 max-h-64 overflow-y-auto', commandListClassName)}
+                >
+                  {isError ? (
+                    renderError ? (
+                      renderError(error)
+                    ) : (
+                      <DefaultQueryError
+                        error={error}
+                        onRetry={() => {
+                          refetch()
+                          inputRef.current?.focus()
+                        }}
+                        labels={labels}
+                      />
+                    )
+                  ) : isLoading && options.length === 0 ? (
+                    renderLoading ? (
+                      renderLoading()
+                    ) : (
+                      defaultLoading
+                    )
+                  ) : options.length === 0 ? (
+                    renderEmpty ? (
+                      renderEmpty()
+                    ) : (
+                      defaultEmpty
+                    )
+                  ) : (
+                    <CommandGroup>
+                      {options.map((option) => {
+                        const selected = isOptionSelected(option)
+                        const v = String(valueOf(option))
+                        return (
+                          <CommandItem
+                            key={v}
+                            ref={v === highlightedValue ? setActiveItem : undefined}
+                            value={v}
+                            onSelect={() => {
+                              if (multiple) {
+                                const exists = selectedItems.some(
+                                  (item) => String(valueOf(item)) === v,
+                                )
+                                const next = exists
+                                  ? selectedItems.filter(
+                                      (item) => String(valueOf(item)) !== v,
+                                    )
+                                  : [...selectedItems, option]
+                                ;(onChange as (value: MultiSelectValue) => void)(next)
+                                setIsTyping(true)
+                              } else {
+                                ;(onChange as (value: SingleSelectValue) => void)(option)
+                                handleOpenChange(false)
+                              }
+                            }}
+                            className="relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-sm py-1.5 pe-8 ps-2 text-sm outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                          >
+                            {renderOption ? renderOption(option, selected) : labelOf(option)}
+                            {selected && (
+                              <span
+                                className="absolute flex size-5 items-center justify-center rounded-full bg-primary/10"
+                                style={{ insetInlineEnd: '0.5rem' }}
+                              >
+                                {icons?.check ?? DefaultCheckIcon}
+                              </span>
+                            )}
+                          </CommandItem>
+                        )
+                      })}
+                      {(hasNextPage || highlighted === LOAD_MORE_VALUE) && (
+                        <CommandItem
+                          // cmdk jumps to the first option when the highlighted item unmounts, so this
+                          // one stays mounted (hidden after the last page) until the highlight moves on
+                          disabled={!hasNextPage}
+                          style={hasNextPage ? undefined : { display: 'none' }}
+                          ref={highlightedValue === LOAD_MORE_VALUE ? setActiveItem : undefined}
+                          value={LOAD_MORE_VALUE}
+                          onSelect={() => {
+                            if (!isFetchingNextPage) fetchNextPage()
+                          }}
+                          className="flex cursor-pointer items-center justify-center gap-2 rounded-sm py-1.5 text-sm text-primary transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
+                        >
+                          {isFetchingNextPage ? (
+                            <span role="status" aria-label={labels.loading} style={spinnerStyle}>
+                              {icons?.loading ?? DefaultLoadingIcon}
+                            </span>
                           ) : (
-                            <CommandItem
-                              onSelect={() => fetchNextPage()}
-                              className="flex cursor-pointer items-center justify-center gap-2 rounded-sm py-1.5 text-sm text-primary transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground"
-                            >
+                            <>
                               {labels.loadMore}
                               <span aria-hidden="true">{DefaultArrowRight}</span>
-                            </CommandItem>
-                          ))}
-                      </CommandGroup>
-                    )}
-                  </CommandList>
-              </Command>
-            </PopoverContent>
-          )}
-        </Popover>
-      </div>
+                            </>
+                          )}
+                        </CommandItem>
+                      )}
+                    </CommandGroup>
+                  )}
+                </CommandList>
+              </PopoverContent>
+            )}
+          </Popover>
+        </div>
+      </Command>
     )
   },
 )

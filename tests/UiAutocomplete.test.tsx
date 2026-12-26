@@ -1,0 +1,130 @@
+import { createRef, useState } from 'react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { UiAutocomplete, type OptionType, type UiAutocompleteProps } from '../src/lib'
+import { createWrapper, pageOf, users } from './helpers'
+
+type Extra = Partial<Pick<UiAutocompleteProps, 'fetchPage' | 'labels' | 'disabled'>>
+const base = { queryKey: ['t'], fetchPage: pageOf(users), debounceMs: 10, placeholder: 'Pick a user' }
+
+function Single(props: Extra) {
+  const [value, setValue] = useState<OptionType | null>(null)
+  return <UiAutocomplete {...base} {...props} value={value} onChange={setValue} />
+}
+
+function Multi(props: Extra) {
+  const [value, setValue] = useState<OptionType[]>([])
+  return <UiAutocomplete {...base} {...props} multiple value={value} onChange={setValue} />
+}
+
+const input = () => screen.getByRole<HTMLInputElement>('combobox')
+const isOpen = () => input().getAttribute('aria-expanded') === 'true'
+const activeOption = () =>
+  document.getElementById(input().getAttribute('aria-activedescendant') ?? '')?.textContent
+
+describe('UiAutocomplete', () => {
+  it('keeps focus in the input when opened with Tab', async () => {
+    const user = userEvent.setup()
+    render(<Single />, { wrapper: createWrapper() })
+    await user.tab()
+    await screen.findByRole('option', { name: 'User 1' })
+    expect(document.activeElement).toBe(input())
+    await user.keyboard('User 25')
+    expect(input().value).toBe('User 25')
+    await waitFor(() => expect(activeOption()).toBe('User 25'))
+  })
+
+  it('selects with the arrow keys and Enter', async () => {
+    const user = userEvent.setup()
+    render(<Single />, { wrapper: createWrapper() })
+    await user.tab()
+    await waitFor(() => expect(activeOption()).toBe('User 1'))
+    await user.keyboard('{ArrowDown}')
+    expect(activeOption()).toBe('User 2')
+    await user.keyboard('{Enter}')
+    expect(input().value).toBe('User 2')
+    expect(isOpen()).toBe(false)
+  })
+
+  it('closes with Escape and reopens with an arrow key', async () => {
+    const user = userEvent.setup()
+    render(<Single />, { wrapper: createWrapper() })
+    await user.tab()
+    await user.keyboard('{Escape}')
+    expect(isOpen()).toBe(false)
+    expect(document.activeElement).toBe(input())
+    await user.keyboard('{ArrowDown}')
+    expect(isOpen()).toBe(true)
+  })
+
+  it('submits the form with Enter only while the list is closed', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault())
+    render(
+      <form onSubmit={onSubmit}>
+        <Single />
+        <button type="submit">Send</button>
+      </form>,
+      { wrapper: createWrapper() },
+    )
+    await user.tab()
+    await waitFor(() => expect(activeOption()).toBe('User 1'))
+    await user.keyboard('{Enter}')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds, removes and clears values in multiple mode', async () => {
+    const user = userEvent.setup()
+    render(<Multi />, { wrapper: createWrapper() })
+    await user.click(input())
+    await user.click(await screen.findByRole('option', { name: 'User 1' }))
+    await user.click(screen.getByRole('option', { name: 'User 3' }))
+    expect(isOpen()).toBe(true)
+    screen.getByRole('button', { name: 'Remove User 1' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('button', { name: 'Remove User 1' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Remove User 3' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
+  })
+
+  it('moves the highlight to the first new option after loading more', async () => {
+    const user = userEvent.setup()
+    render(<Single fetchPage={pageOf(users.slice(0, 15))} />, { wrapper: createWrapper() })
+    await user.tab()
+    await waitFor(() => expect(activeOption()).toBe('User 1'))
+    await user.keyboard('{ArrowDown}'.repeat(10))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(activeOption()).toBe('User 11'))
+  })
+
+  it('retries a failed request with Enter', async () => {
+    const user = userEvent.setup()
+    const fetchPage = vi.fn(pageOf(users)).mockRejectedValueOnce(new Error('offline'))
+    render(<Single fetchPage={fetchPage} />, { wrapper: createWrapper() })
+    await user.tab()
+    await screen.findByText('offline')
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('option', { name: 'User 1' })).toBeTruthy()
+  })
+
+  it('forwards ref to the input', () => {
+    const ref = createRef<HTMLInputElement>()
+    render(<UiAutocomplete {...base} ref={ref} value={null} onChange={() => {}} />, { wrapper: createWrapper() })
+    expect(ref.current).toBe(input())
+  })
+
+  it('translates built-in text and stays closed when disabled', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<Single labels={{ loadMore: 'المزيد' }} />, { wrapper: createWrapper() })
+    await user.click(input())
+    expect(await screen.findByText('المزيد')).toBeTruthy()
+    unmount()
+    render(<Single disabled />, { wrapper: createWrapper() })
+    await user.click(input())
+    expect(isOpen()).toBe(false)
+  })
+})

@@ -90,6 +90,9 @@ export function usePaginatedSearch<T extends Record<string, unknown>>({
     id: String(item[idKey as keyof T]),
     name: String(item[nameKey as keyof T]),
     ...item,
+    // A custom key wins even when the item also has its own `id` / `name`
+    ...(idKey !== 'id' && { id: String(item[idKey as keyof T]) }),
+    ...(nameKey !== 'name' && { name: String(item[nameKey as keyof T]) }),
   })) as OptionType[]
 
   return {

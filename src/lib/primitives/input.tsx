@@ -1,9 +1,11 @@
 import * as React from 'react'
 import { cn } from '../cn'
 
-function Input({ className = 'focus-visible:ring-[3px]', type, ...props }: React.ComponentProps<'input'>) {
-  return (
+// forwardRef: React 18 does not pass `ref` to function components as a prop
+const Input = React.forwardRef<HTMLInputElement, React.ComponentPropsWithoutRef<'input'>>(
+  ({ className = 'focus-visible:ring-[3px]', type, ...props }, ref) => (
     <input
+      ref={ref}
       type={type}
       data-slot="input"
       className={cn(
@@ -14,7 +16,9 @@ function Input({ className = 'focus-visible:ring-[3px]', type, ...props }: React
       )}
       {...props}
     />
-  )
-}
+  ),
+)
+
+Input.displayName = 'Input'
 
 export { Input }

@@ -59,7 +59,7 @@ export default function App() {
   )
 
   return (
-    <main className="app max-w-4xl mx-auto mt-96">
+    <main className="app max-w-4xl mx-auto mt-24 px-4">
       <div className="panel" style={{ display: 'grid', gap: 16 }}>
         <UiAutocomplete
           queryKey={['demo-users']}
