@@ -91,6 +91,16 @@ describe('UiAutocomplete', () => {
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
   })
 
+  it('moves the highlight to the first new option after loading more', async () => {
+    const user = userEvent.setup()
+    render(<Single fetchPage={pageOf(users.slice(0, 15))} />, { wrapper: createWrapper() })
+    await user.tab()
+    await waitFor(() => expect(activeOption()).toBe('User 1'))
+    await user.keyboard('{ArrowDown}'.repeat(10))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(activeOption()).toBe('User 11'))
+  })
+
   it('retries a failed request with Enter', async () => {
     const user = userEvent.setup()
     const fetchPage = vi.fn(pageOf(users)).mockRejectedValueOnce(new Error('offline'))

@@ -16,6 +16,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Tabbing into the field no longer moves focus into the popover, so you can type right away.
 - Focus stays in the input after choosing an option with the mouse.
 - Typing reopens a closed list.
+- After "Load More", the highlight moves to the first new option instead of jumping away.
 - Closing the list with the chevron resets the search text, like every other way of closing it.
 - `idKey` and `nameKey` are respected when items also have their own `id` or `name`.
 - `ref` now reaches the input on React 18.

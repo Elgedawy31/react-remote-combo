@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback, useImperativeHandle, useMemo } from 'react'
+import React, { useRef, useState, useCallback, useEffect, useImperativeHandle, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from 'cmdk'
 import { Input } from './primitives/input'
@@ -239,6 +239,8 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
     const [open, setOpen] = useState(false)
     const [isTyping, setIsTyping] = useState(false)
     const [highlighted, setHighlighted] = useState('')
+    // How many options were loaded when "Load more" was highlighted
+    const [loadMoreIndex, setLoadMoreIndex] = useState(0)
     const [activeItem, setActiveItem] = useState<HTMLElement | null>(null)
     const labelOf = useMemo(
       () => getOptionLabel ?? defaultGetOptionLabel,
@@ -309,6 +311,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       (newOpen: boolean) => {
         if (!newOpen) {
           setIsTyping(false)
+          setHighlighted('')
           handleSearchChange('')
         }
         setOpen(newOpen)
@@ -316,15 +319,26 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       [handleSearchChange],
     )
 
-    // New results can drop the highlighted option; fall back to the first one so
-    // Enter and the arrow keys always start from something visible.
+    // The highlight always points at a rendered row. When "Load more" brings a page in,
+    // it moves to the first new option; when results replace the old ones, to the first.
+    const optionValues = options.map((option) => String(valueOf(option)))
     const highlightedValue =
-      (highlighted === LOAD_MORE_VALUE && hasNextPage) ||
-      options.some((option) => String(valueOf(option)) === highlighted)
-        ? highlighted
-        : options.length > 0
-          ? String(valueOf(options[0]))
-          : ''
+      highlighted === LOAD_MORE_VALUE
+        ? (optionValues[loadMoreIndex] ?? (hasNextPage ? LOAD_MORE_VALUE : (optionValues.at(-1) ?? '')))
+        : optionValues.includes(highlighted)
+          ? highlighted
+          : (optionValues[0] ?? '')
+
+    // cmdk only scrolls to rows the user moves to, not to the one we picked for them
+    const movedPastLoadMore = highlighted === LOAD_MORE_VALUE && highlightedValue !== LOAD_MORE_VALUE
+    useEffect(() => {
+      if (movedPastLoadMore) activeItem?.scrollIntoView({ block: 'nearest' })
+    }, [movedPastLoadMore, activeItem])
+
+    const handleHighlightChange = (next: string) => {
+      setHighlighted(next)
+      setLoadMoreIndex(options.length)
+    }
 
     // cmdk handles every keydown that reaches <Command>. Keep the ones it must not take:
     // caret movement, form submit while closed, and keys pressed on inner buttons.
@@ -384,7 +398,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
         shouldFilter={false}
         vimBindings={false}
         value={highlightedValue}
-        onValueChange={setHighlighted}
+        onValueChange={handleHighlightChange}
         className="w-full"
       >
         <div onKeyDown={handleKeyDown}>
@@ -416,6 +430,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                       onChange={(e) => {
                         setIsTyping(true)
                         setOpen(true)
+                        setHighlighted('')
                         handleSearchChange(e.target.value)
                       }}
                       onFocus={() => {
@@ -608,9 +623,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                                 setIsTyping(true)
                               } else {
                                 ;(onChange as (value: SingleSelectValue) => void)(option)
-                                setIsTyping(false)
-                                handleSearchChange('')
-                                setOpen(false)
+                                handleOpenChange(false)
                               }
                             }}
                             className="relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-sm py-1.5 pe-8 ps-2 text-sm outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
@@ -627,9 +640,12 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                           </CommandItem>
                         )
                       })}
-                      {hasNextPage && (
+                      {(hasNextPage || highlighted === LOAD_MORE_VALUE) && (
                         <CommandItem
-                          // One stable item, so the highlight isn't lost while the page loads
+                          // cmdk jumps to the first option when the highlighted item unmounts, so this
+                          // one stays mounted (hidden after the last page) until the highlight moves on
+                          disabled={!hasNextPage}
+                          style={hasNextPage ? undefined : { display: 'none' }}
                           ref={highlightedValue === LOAD_MORE_VALUE ? setActiveItem : undefined}
                           value={LOAD_MORE_VALUE}
                           onSelect={() => {
