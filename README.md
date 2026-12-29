@@ -141,6 +141,7 @@ Optional props:
 - Behavior: `multiple`, `triggerOnFocus` (default: `true`), `disabled`, `clearable`
 - Render customization: `renderOption`, `renderEmpty`, `renderLoading`, `renderError`
 - Label/value mapping: `getOptionLabel`, `getOptionValue`
+- Forms: `id`, `name`, `onBlur`, `aria-invalid`, `aria-describedby`, `aria-label`, `aria-labelledby`
 - Styling: `className`, `popoverContentClassName`, `commandListClassName`, `clearButtonClassName`
 - Text: `labels` (partial `UiAutocompleteLabels`, English defaults in `defaultUiAutocompleteLabels`)
 - Icon slots: `icons?: { loading?: ReactNode; clear?: ReactNode; check?: ReactNode; chevron?: ReactNode }`
@@ -167,6 +168,30 @@ Returns:
 - `PaginatedApiResponse<T>`
 - `FetchPaginatedPageArgs`
 - `FetchPaginatedPage<T>`
+
+## Forms
+
+With React Hook Form:
+
+```tsx
+<label htmlFor="user">User</label>
+<Controller
+  name="user"
+  control={control}
+  rules={{ required: true }}
+  render={({ field, fieldState }) => (
+    <UiAutocomplete
+      {...field}
+      id="user"
+      aria-invalid={fieldState.invalid}
+      queryKey={['users']}
+      fetchPage={fetchPage}
+    />
+  )}
+/>
+```
+
+In a plain `<form>`, `name` submits the selected option's value (its `id` by default), with one entry per item in `multiple` mode.
 
 ## Keyboard
 
