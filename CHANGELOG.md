@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.4.0
+
+### Added
+
+- Form support in `UiAutocomplete`:
+  - `id` connects the field to a `<label htmlFor>`.
+  - `name` submits the selected value with the form, one entry per item in `multiple` mode.
+  - `onBlur` runs when focus leaves the whole field, not when it moves to the clear button or the list.
+  - `aria-invalid`, `aria-describedby`, `aria-label` and `aria-labelledby` reach the input.
+
 ## 1.3.0
 
 ### Added

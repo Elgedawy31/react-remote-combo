@@ -5,7 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { UiAutocomplete, type OptionType, type UiAutocompleteProps } from '../src/lib'
 import { createWrapper, pageOf, users } from './helpers'
 
-type Extra = Partial<Pick<UiAutocompleteProps, 'fetchPage' | 'labels' | 'disabled'>>
+type Extra = Partial<
+  Pick<
+    UiAutocompleteProps,
+    'fetchPage' | 'labels' | 'disabled' | 'id' | 'name' | 'onBlur' | 'aria-invalid' | 'aria-describedby'
+  >
+>
 const base = { queryKey: ['t'], fetchPage: pageOf(users), debounceMs: 10, placeholder: 'Pick a user' }
 
 function Single(props: Extra) {
@@ -109,6 +114,57 @@ describe('UiAutocomplete', () => {
     await screen.findByText('offline')
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('option', { name: 'User 1' })).toBeTruthy()
+  })
+
+  it('connects to a label and passes the error state to the input', () => {
+    render(
+      <>
+        <label htmlFor="owner">Owner</label>
+        <Single id="owner" aria-invalid aria-describedby="owner-error" />
+      </>,
+      { wrapper: createWrapper() },
+    )
+    expect(screen.getByLabelText('Owner')).toBe(input())
+    expect(input().getAttribute('aria-invalid')).toBe('true')
+    expect(input().getAttribute('aria-describedby')).toBe('owner-error')
+  })
+
+  it('submits the selected values under its name', async () => {
+    const user = userEvent.setup()
+    render(
+      <form data-testid="form">
+        <Multi name="users" />
+      </form>,
+      { wrapper: createWrapper() },
+    )
+    const submitted = () => new FormData(screen.getByTestId<HTMLFormElement>('form')).getAll('users')
+    await user.click(input())
+    expect(submitted()).toEqual([])
+    await user.click(await screen.findByRole('option', { name: 'User 1' }))
+    await user.click(screen.getByRole('option', { name: 'User 3' }))
+    expect(submitted()).toEqual(['1', '3'])
+  })
+
+  it('calls onBlur only when focus leaves the whole field', async () => {
+    const user = userEvent.setup()
+    const onBlur = vi.fn()
+    const fetchPage = vi.fn(pageOf(users)).mockRejectedValueOnce(new Error('offline'))
+    render(
+      <>
+        <Single onBlur={onBlur} fetchPage={fetchPage} />
+        <button type="button">Next</button>
+      </>,
+      { wrapper: createWrapper() },
+    )
+    await user.click(input())
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    await user.click(await screen.findByRole('option', { name: 'User 1' }))
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(onBlur).not.toHaveBeenCalled()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }))
+    expect(onBlur).toHaveBeenCalledTimes(1)
   })
 
   it('forwards ref to the input', () => {

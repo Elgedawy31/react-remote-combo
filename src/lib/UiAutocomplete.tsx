@@ -142,6 +142,16 @@ interface UiAutocompleteBaseProps {
   queryKey: readonly unknown[]
   fetchPage: FetchPaginatedPage<Record<string, unknown>>
   placeholder?: string
+  /** Id of the input, so a `<label htmlFor>` can point at it */
+  id?: string
+  /** Submits the selected value(s) with the surrounding form, under this name */
+  name?: string
+  /** Called when focus leaves the whole field, not when it moves to its own buttons or list */
+  onBlur?: (event: React.FocusEvent<HTMLElement>) => void
+  'aria-invalid'?: React.AriaAttributes['aria-invalid']
+  'aria-describedby'?: string
+  'aria-label'?: string
+  'aria-labelledby'?: string
   pageSize?: number
   searchParam?: string
   nameKey?: string
@@ -206,6 +216,13 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       onChange,
       value,
       placeholder = 'Select an option',
+      id,
+      name,
+      onBlur,
+      'aria-invalid': ariaInvalid,
+      'aria-describedby': ariaDescribedby,
+      'aria-label': ariaLabel,
+      'aria-labelledby': ariaLabelledby,
       pageSize,
       searchParam,
       nameKey,
@@ -250,6 +267,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
 
     const inputRef = useRef<HTMLInputElement>(null)
     const anchorRef = useRef<HTMLDivElement>(null)
+    const listRef = useRef<HTMLDivElement>(null)
 
     const {
       options,
@@ -365,6 +383,13 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       }
     }
 
+    // React blur events bubble, also out of the popover's portal
+    const handleBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+      const next = e.relatedTarget
+      if (anchorRef.current?.contains(next) || listRef.current?.contains(next)) return
+      onBlur?.(e)
+    }
+
     const showClear = clearable && selectedItems.length > 0 && !disabled
     const triggerPaddingStyle = {
       paddingInlineEnd: showClear ? '5rem' : '2.75rem',
@@ -401,8 +426,14 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
         onValueChange={handleHighlightChange}
         className="w-full"
       >
-        <div onKeyDown={handleKeyDown}>
+        <div onKeyDown={handleKeyDown} onBlur={handleBlur}>
           <style>{`@keyframes uiAutocompleteSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+          {name &&
+            !disabled &&
+            selectedItems.map((item) => {
+              const itemValue = String(valueOf(item))
+              return <input key={itemValue} type="hidden" name={name} value={itemValue} />
+            })}
           <Popover open={disabled ? false : open} onOpenChange={disabled ? undefined : handleOpenChange}>
             <PopoverAnchor asChild>
               <div ref={anchorRef} className="w-full">
@@ -410,6 +441,8 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                   <CommandInput asChild value={displayValue}>
                     <Input
                       ref={inputRef}
+                      // An undefined id would erase the one cmdk generates
+                      {...(id !== undefined && { id })}
                       value={displayValue}
                       placeholder={placeholder}
                       className={cn('w-full', className, disabled && 'cursor-not-allowed opacity-50')}
@@ -442,7 +475,10 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                       aria-autocomplete="list"
                       aria-expanded={open}
                       // Let the app's own <label> (or the placeholder) name the field
-                      aria-labelledby={undefined}
+                      aria-labelledby={ariaLabelledby}
+                      aria-label={ariaLabel}
+                      aria-describedby={ariaDescribedby}
+                      aria-invalid={ariaInvalid}
                       aria-activedescendant={activeItem?.id}
                     />
                   </CommandInput>
@@ -570,6 +606,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                 style={{ width: 'var(--radix-popover-trigger-width)' }}
               >
                 <CommandList
+                  ref={listRef}
                   label={placeholder}
                   onScroll={handleScroll}
                   className={cn('p-0 pe-1 pb-1 max-h-64 overflow-y-auto', commandListClassName)}
