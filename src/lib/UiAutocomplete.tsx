@@ -173,7 +173,7 @@ interface UiAutocompleteBaseProps {
   renderEmpty?: () => ReactNode
   /** Shown while the first page is loading (no rows yet) */
   renderLoading?: () => ReactNode
-  /** Shown when the infinite query is in error state */
+  /** Shown when loading fails and there are no options to show */
   renderError?: (error: unknown) => ReactNode
   /** Show clear control when `value` is set (default: `true`) */
   clearable?: boolean
@@ -274,6 +274,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       fetchNextPage,
       hasNextPage,
       isFetchingNextPage,
+      isFetchNextPageError,
       isLoading,
       isError,
       error,
@@ -290,6 +291,8 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
       additionalParams,
       debounceMs,
     })
+    // A later page or a background refresh can fail while loaded options are still usable
+    const showError = isError && options.length === 0
     const selectedItems = useMemo<OptionType[]>(
       () => (Array.isArray(value) ? value : value != null ? [value] : []),
       [value],
@@ -317,12 +320,14 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
         if (
           target.scrollHeight - target.scrollTop <= target.clientHeight + 50 &&
           hasNextPage &&
-          !isFetchingNextPage
+          !isFetchingNextPage &&
+          // After a failure, wait for the user to retry instead of asking again on every scroll
+          !isFetchNextPageError
         ) {
           fetchNextPage()
         }
       },
-      [fetchNextPage, hasNextPage, isFetchingNextPage],
+      [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError],
     )
 
     const handleOpenChange = useCallback(
@@ -377,7 +382,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
         } else if (e.key === 'Enter') {
           e.stopPropagation()
         }
-      } else if (e.key === 'Enter' && isError) {
+      } else if (e.key === 'Enter' && showError) {
         e.preventDefault()
         refetch()
       }
@@ -611,7 +616,7 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                   onScroll={handleScroll}
                   className={cn('p-0 pe-1 pb-1 max-h-64 overflow-y-auto', commandListClassName)}
                 >
-                  {isError ? (
+                  {showError ? (
                     renderError ? (
                       renderError(error)
                     ) : (
@@ -694,6 +699,11 @@ export const UiAutocomplete = React.forwardRef<HTMLInputElement | null, UiAutoco
                             <span role="status" aria-label={labels.loading} style={spinnerStyle}>
                               {icons?.loading ?? DefaultLoadingIcon}
                             </span>
+                          ) : isFetchNextPageError ? (
+                            <>
+                              <span className="text-destructive">{labels.loadFailed}</span>
+                              <span className="font-medium underline">{labels.retry}</span>
+                            </>
                           ) : (
                             <>
                               {labels.loadMore}

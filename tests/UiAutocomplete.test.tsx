@@ -1,8 +1,8 @@
 import { createRef, useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { UiAutocomplete, type OptionType, type UiAutocompleteProps } from '../src/lib'
+import { UiAutocomplete, type FetchPaginatedPageArgs, type OptionType, type UiAutocompleteProps } from '../src/lib'
 import { createWrapper, pageOf, users } from './helpers'
 
 type Extra = Partial<
@@ -114,6 +114,46 @@ describe('UiAutocomplete', () => {
     await screen.findByText('offline')
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('option', { name: 'User 1' })).toBeTruthy()
+  })
+
+  it('keeps the loaded options when the next page fails, and retries only that page', async () => {
+    const user = userEvent.setup()
+    let online = false
+    const fetchPage = vi.fn(async (args: FetchPaginatedPageArgs) => {
+      if (args.page === 2 && !online) throw new Error('offline')
+      return pageOf(users)(args)
+    })
+    const pages = () => fetchPage.mock.calls.map(([args]) => args.page)
+    render(<Single fetchPage={fetchPage} />, { wrapper: createWrapper() })
+    await user.click(input())
+    await user.click(await screen.findByRole('option', { name: 'Load More' }))
+    const retry = await screen.findByRole('option', { name: /Retry/ })
+    expect(screen.getByRole('option', { name: 'User 1' })).toBeTruthy()
+
+    // Scrolling must not repeat the failed request
+    fireEvent.scroll(screen.getByRole('listbox'))
+    expect(pages()).toEqual([1, 2])
+
+    online = true
+    await user.click(retry)
+    expect(await screen.findByRole('option', { name: 'User 11' })).toBeTruthy()
+    expect(pages()).toEqual([1, 2, 2])
+  })
+
+  it('selects with Enter after the next page fails', async () => {
+    const user = userEvent.setup()
+    const fetchPage = async (args: FetchPaginatedPageArgs) => {
+      if (args.page === 2) throw new Error('offline')
+      return pageOf(users)(args)
+    }
+    render(<Single fetchPage={fetchPage} />, { wrapper: createWrapper() })
+    await user.click(input())
+    await user.click(await screen.findByRole('option', { name: 'Load More' }))
+    await screen.findByRole('option', { name: /Retry/ })
+    await user.keyboard('{ArrowUp}')
+    expect(activeOption()).toBe('User 10')
+    await user.keyboard('{Enter}')
+    expect(input().value).toBe('User 10')
   })
 
   it('connects to a label and passes the error state to the input', () => {

@@ -2,6 +2,17 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.4.1
+
+### Fixed
+
+- When loading more options fails, the options already loaded stay in the list and can still be selected. The "Load More" row shows the error and retries only the failed page.
+- `renderError` is now used only when there are no options to show.
+
+### Added
+
+- `usePaginatedSearch` returns `isFetchNextPageError`.
+
 ## 1.4.0
 
 ### Added

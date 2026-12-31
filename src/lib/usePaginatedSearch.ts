@@ -45,6 +45,7 @@ export function usePaginatedSearch<T extends Record<string, unknown>>({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
     isError,
     error,
@@ -100,6 +101,8 @@ export function usePaginatedSearch<T extends Record<string, unknown>>({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    /** The last `fetchNextPage` failed; `options` still holds the pages loaded before it */
+    isFetchNextPageError,
     isLoading,
     isError,
     /** Present when `isError` is true; use for custom `renderError` or logging */

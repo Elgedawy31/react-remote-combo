@@ -159,7 +159,7 @@ Returns:
 
 - `options`
 - `isLoading`, `isError`, `error`
-- `fetchNextPage`, `hasNextPage`, `isFetchingNextPage`
+- `fetchNextPage`, `hasNextPage`, `isFetchingNextPage`, `isFetchNextPageError`
 - `searchTerm`, `handleSearchChange`, `refetch`
 
 ### Types
